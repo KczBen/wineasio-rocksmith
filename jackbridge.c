@@ -19,10 +19,40 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <string.h>
 #include <windows.h>
 
 #include <dlfcn.h>
 #include <errno.h>
+
+#include <stdio.h>
+#include <stdarg.h>
+#include <unistd.h>
+
+static FILE *jack_log = NULL;
+
+void jackbridge_log_init(void)
+{
+    char path[4096];
+    if (getcwd(path, sizeof(path)) == NULL) return;
+    strncat(path, "/wineasio_jack.log", sizeof(path) - strlen(path) - 1);
+    jack_log = fopen(path, "w");
+}
+
+void jackbridge_log(const char *fmt, ...)
+{
+    if (!jack_log) return;
+    va_list args;
+    va_start(args, fmt);
+    vfprintf(jack_log, fmt, args);
+    va_end(args);
+    fflush(jack_log);
+}
+
+void jackbridge_log_close(void)
+{
+    if (jack_log) { fclose(jack_log); jack_log = NULL; }
+}
 
 typedef unsigned long ulong;
 
@@ -305,18 +335,20 @@ typedef struct JackBridge {
 
 static void jackbridge_init(JackBridge* const bridge)
 {
+    jackbridge_log_init();
+
     void* lib;
     memset(bridge, 0, sizeof(*bridge));
 
     lib = dlopen("libjack.so.0", RTLD_NOW);
     if (lib == NULL)
     {
-        fprintf(stderr, "[wineasio] Failed to load libjack.so.0: '%s'\n", dlerror());
+        jackbridge_log("Failed to load libjack.so.0: '%s'\n", dlerror());
         return;
     }
     else
     {
-        fprintf(stdout, "[wineasio] libjack.so.0 loaded successfully!\n");
+        jackbridge_log("libjack.so.0 loaded successfully!\n");
     }
 
     #define JOIN(a, b) a ## b
@@ -458,6 +490,8 @@ static void jackbridge_destroy(JackBridge* const bridge)
         dlclose(bridge->lib);
         bridge->lib = NULL;
     }
+
+    jackbridge_log_close();
 }
 
 static JackBridge* jackbridge_instance()
@@ -506,6 +540,7 @@ const char* jackbridge_get_version_string()
 
 jack_client_t* jackbridge_client_open(const char* client_name, uint32_t options, jack_status_t* status)
 {
+    jackbridge_log("Opening JACK client with name %s\n", client_name);
     if (jackbridge_instance()->client_open_ptr != NULL)
         return jackbridge_instance()->client_open_ptr(client_name, (jack_options_t)options, status);
     if (status != NULL)
@@ -515,6 +550,9 @@ jack_client_t* jackbridge_client_open(const char* client_name, uint32_t options,
 
 bool jackbridge_client_close(jack_client_t* client)
 {
+    const char* client_name = jackbridge_get_client_name(client);
+    jackbridge_log("Closing JACK client %s\n", client_name);
+
     if (jackbridge_instance()->client_close_ptr != NULL)
         return (jackbridge_instance()->client_close_ptr(client) == 0);
     return false;
@@ -578,6 +616,9 @@ void jackbridge_uuid_unparse(jack_uuid_t uuid, char buf[JACK_UUID_STRING_SIZE])
 
 bool jackbridge_activate(jack_client_t* client)
 {
+    const char* name = jackbridge_get_client_name(client);
+    jackbridge_log("Activating JACK client %s\n", name);
+
     if (jackbridge_instance()->activate_ptr != NULL)
         return (jackbridge_instance()->activate_ptr(client) == 0);
     return false;
@@ -585,6 +626,9 @@ bool jackbridge_activate(jack_client_t* client)
 
 bool jackbridge_deactivate(jack_client_t* client)
 {
+    const char* name = jackbridge_get_client_name(client);
+    jackbridge_log("Deactivating JACK client %s\n", name);
+
     if (jackbridge_instance()->deactivate_ptr != NULL)
         return (jackbridge_instance()->deactivate_ptr(client) == 0);
     return false;
@@ -715,15 +759,31 @@ bool jackbridge_set_buffer_size(jack_client_t* client, jack_nframes_t nframes)
 
 jack_nframes_t jackbridge_get_sample_rate(jack_client_t* client)
 {
-    if (jackbridge_instance()->get_sample_rate_ptr != NULL)
-        return jackbridge_instance()->get_sample_rate_ptr(client);
+    const char* client_name = jackbridge_get_client_name(client);
+    jackbridge_log("Getting sample rate for client %s\n", client_name);
+
+    if (jackbridge_instance()->get_sample_rate_ptr != NULL) {
+        jack_nframes_t rate = jackbridge_instance()->get_sample_rate_ptr(client);
+        jackbridge_log("    Sample rate is %d\n", rate);
+
+        return rate;
+    }
+
     return 0;
 }
 
 jack_nframes_t jackbridge_get_buffer_size(jack_client_t* client)
 {
-    if (jackbridge_instance()->get_buffer_size_ptr != NULL)
-        return jackbridge_instance()->get_buffer_size_ptr(client);
+    const char* client_name = jackbridge_get_client_name(client);
+    jackbridge_log("Getting buffer size for client %s\n", client_name);
+
+    if (jackbridge_instance()->get_buffer_size_ptr != NULL) {
+        jack_nframes_t size = jackbridge_instance()->get_buffer_size_ptr(client);
+        jackbridge_log("    Buffer size is %d\n", size);
+
+        return size;
+    }
+
     return 0;
 }
 
@@ -897,9 +957,19 @@ bool jackbridge_port_monitoring_input(jack_port_t* port)
 
 bool jackbridge_connect(jack_client_t* client, const char* source_port, const char* destination_port)
 {
+    const char* source = strncmp(source_port, "pw-", 3) ? source_port : source_port + 3;
+    const char* dest = strncmp(destination_port, "pw-", 3) ? destination_port : destination_port + 3;
+
+    jackbridge_log("Connecting port %s to %s\n", source, dest);
+
     if (jackbridge_instance()->connect_ptr != NULL)
     {
         const int ret = jackbridge_instance()->connect_ptr(client, source_port, destination_port);
+
+        if (ret != 0) {
+            jackbridge_log("    Failed to connect port %s to %s, error %s (%d)\n", source, dest, strerror(ret), ret);
+        }
+
         return ret == 0 || ret == EEXIST;
     }
     return false;
@@ -969,13 +1039,27 @@ bool jackbridge_recompute_total_latencies(jack_client_t* client)
 
 const char** jackbridge_get_ports(jack_client_t* client, const char* port_name_pattern, const char* type_name_pattern, uint64_t flags)
 {
-    if (jackbridge_instance()->get_ports_ptr != NULL)
-        return jackbridge_instance()->get_ports_ptr(client, port_name_pattern, type_name_pattern, (ulong)flags);
+    const char* client_name = jackbridge_get_client_name(client);
+    jackbridge_log("Getting ports for client %s matching name pattern %s\n", client_name, port_name_pattern);
+
+    if (jackbridge_instance()->get_ports_ptr != NULL){
+        const char** ports = jackbridge_instance()->get_ports_ptr(client, port_name_pattern, type_name_pattern, (ulong)flags);
+
+        const char **port = ports;
+        while (*port != NULL) {
+            jackbridge_log("    Found port %s\n", *port);
+            port++;
+        }
+
+        return ports;
+    }
     return NULL;
 }
 
 jack_port_t* jackbridge_port_by_name(jack_client_t* client, const char* port_name)
 {
+    jackbridge_log("Getting port by name %s\n", port_name);
+
     if (jackbridge_instance()->port_by_name_ptr != NULL)
         return jackbridge_instance()->port_by_name_ptr(client, port_name);
     return NULL;
