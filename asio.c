@@ -24,6 +24,7 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
+#include "windef.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <errno.h>
@@ -943,6 +944,8 @@ HIDDEN LONG STDMETHODCALLTYPE CreateBuffers(LPWINEASIO iface, BufferInformation 
 
     TRACE("iface: %p, bufferInfo: %p, numChannels: %d, bufferSize: %d, callbacks: %p\n", iface, bufferInfo, (int)numChannels, (int)bufferSize, callbacks);
 
+    jackbridge_log("ASIO", "Created ASIO buffers");
+
     if (This->host_driver_state != Initialized)
         return -1000;
 
@@ -1261,8 +1264,11 @@ static inline int jack_buffer_size_callback(jack_nframes_t nframes, void *arg)
     if(This->host_driver_state != Running)
         return 0;
 
-    if (This->host_callbacks->sendNotification(1, 3, 0, 0))
-        This->host_callbacks->sendNotification(3, 0, 0, 0);
+    // if (This->host_callbacks->sendNotification(1, 3, 0, 0))
+    //     This->host_callbacks->sendNotification(3, 0, 0, 0);
+
+    jackbridge_log("ASIO", "Warning: Tried to send message kAsioResetRequest (3, 0, 0, 0) to ASIO client on JACK graph change. The call was stopped, as this is unsafe.");
+
     return 0;
 }
 

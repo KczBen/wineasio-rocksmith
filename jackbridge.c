@@ -973,7 +973,7 @@ bool jackbridge_connect(jack_client_t* client, const char* source_port, const ch
 
     if (jackbridge_instance()->connect_ptr != NULL)
     {
-        const int ret = jackbridge_instance()->connect_ptr(client, source_port, destination_port);
+        const int ret = jackbridge_instance()->connect_ptr(client, source, dest);
 
         if (ret != 0) {
             jackbridge_log("JACK", "    Failed to connect port %s to %s, error %s (%d)", source, dest, strerror(ret), ret);
@@ -1067,7 +1067,7 @@ const char** jackbridge_get_ports(jack_client_t* client, const char* port_name_p
 
 jack_port_t* jackbridge_port_by_name(jack_client_t* client, const char* port_name)
 {
-    jackbridge_log("JACK", "Getting port by name %s", port_name);
+    // jackbridge_log("JACK", "Getting port by name %s", port_name);
 
     if (jackbridge_instance()->port_by_name_ptr != NULL)
         return jackbridge_instance()->port_by_name_ptr(client, port_name);
