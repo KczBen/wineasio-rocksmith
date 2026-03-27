@@ -466,10 +466,47 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
 
     if (!(This->jack_client = jackbridge_client_open(This->jack_client_name, jack_options, &jack_status)))
     {
+        /* Map each status bit to a human‑readable name */
+        const struct {
+            jack_status_t bit;
+            const char *name;
+        } status_names[] = {
+            {JackFailure,          "JackFailure"},
+            {JackInvalidOption,    "JackInvalidOption"},
+            {JackNameNotUnique,    "JackNameNotUnique"},
+            {JackServerStarted,    "JackServerStarted"},
+            {JackServerFailed,     "JackServerFailed"},
+            {JackServerError,      "JackServerError"},
+            {JackNoSuchClient,     "JackNoSuchClient"},
+            {JackLoadFailure,      "JackLoadFailure"},
+            {JackInitFailure,      "JackInitFailure"},
+            {JackShmFailure,       "JackShmFailure"},
+            {JackVersionError,     "JackVersionError"},
+            {JackBackendError,     "JackBackendError"},
+            {JackClientZombie,     "JackClientZombie"},
+            {JackBridgeNativeFailed, "JackBridgeNativeFailed"}
+        };
+
+        /* Build a comma‑separated list of all bits that are set */
+        char status_desc[256] = {0};
+        bool first = true;
+        for (int i = 0; i < (int)(sizeof(status_names)/sizeof(status_names[0])); ++i) {
+            if (jack_status & status_names[i].bit) {
+                if (!first)
+                    strncat(status_desc, ", ", sizeof(status_desc) - strlen(status_desc) - 1);
+                strncat(status_desc, status_names[i].name,
+                        sizeof(status_desc) - strlen(status_desc) - 1);
+                first = false;
+            }
+        }
+
+        jackbridge_log("ASIO", "Error: Failed to open JACK client. Status: %s", status_desc);
+        
         WARN("Unable to open a JACK client as: %s\n", This->jack_client_name);
         return 0;
     }
     TRACE("JACK client opened as: '%s'\n", jackbridge_get_client_name(This->jack_client));
+    jackbridge_log("ASIO", "JACK client opened as: '%s'", jackbridge_get_client_name(This->jack_client));
 
     This->host_sample_rate = jackbridge_get_sample_rate(This->jack_client);
     This->host_current_buffersize = jackbridge_get_buffer_size(This->jack_client);

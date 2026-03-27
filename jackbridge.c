@@ -504,6 +504,7 @@ static JackBridge* jackbridge_instance()
     static bool init = false;
     if (! init)
     {
+        jackbridge_log("JACK", "Initialising jackbridge");
         init = true;
         jackbridge_init(&bridge);
     }
