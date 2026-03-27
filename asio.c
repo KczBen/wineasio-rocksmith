@@ -517,16 +517,21 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
     {
         jackbridge_client_close(This->jack_client);
         ERR("Unable to allocate IOChannel structures for %i channels\n", This->wineasio_number_inputs);
+        jackbridge_log("ASIO", "Error: Unable to allocate IOChannel structures for %i channels", This->wineasio_number_inputs);
         return 0;
     }
     This->output_channel = This->input_channel + This->wineasio_number_inputs;
     TRACE("%i IOChannel structures allocated\n", This->wineasio_number_inputs + This->wineasio_number_outputs);
+    jackbridge_log("ASIO", "%i IOChannel structures allocated", This->wineasio_number_inputs + This->wineasio_number_outputs);
 
-    /* Get and count physical JACK ports */
-    This->jack_input_ports = jackbridge_get_ports(This->jack_client, NULL, NULL, JackPortIsPhysical | JackPortIsOutput);
+    /* Get and count JACK ports 
+       We should also count virtual ports. On PipeWire, the first ports are always the ones of the selected input/output devices 
+    */
+    jackbridge_log("ASIO", "Enumerating JACK ports");
+    This->jack_input_ports = jackbridge_get_ports(This->jack_client, NULL, NULL, JackPortIsOutput);
     for (This->jack_num_input_ports = 0; This->jack_input_ports && This->jack_input_ports[This->jack_num_input_ports]; This->jack_num_input_ports++)
         ;
-    This->jack_output_ports = jackbridge_get_ports(This->jack_client, NULL, NULL, JackPortIsPhysical | JackPortIsInput);
+    This->jack_output_ports = jackbridge_get_ports(This->jack_client, NULL, NULL, JackPortIsInput);
     for (This->jack_num_output_ports = 0; This->jack_output_ports && This->jack_output_ports[This->jack_num_output_ports]; This->jack_num_output_ports++)
         ;
 
@@ -558,6 +563,7 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
         jackbridge_client_close(This->jack_client);
         HeapFree(GetProcessHeap(), 0, This->input_channel);
         ERR("Unable to register JACK buffer size change callback\n");
+        jackbridge_log("ASIO", "Error: Unable to register JACK buffer size change callback");
         return 0;
     }
     
@@ -566,6 +572,7 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
         jackbridge_client_close(This->jack_client);
         HeapFree(GetProcessHeap(), 0, This->input_channel);
         ERR("Unable to register JACK latency callback\n");
+        jackbridge_log("ASIO", "Unable to register JACK latency callback");
         return 0;
     }
 
@@ -574,6 +581,7 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
         jackbridge_client_close(This->jack_client);
         HeapFree(GetProcessHeap(), 0, This->input_channel);
         ERR("Unable to register JACK process callback\n");
+        jackbridge_log("ASIO", "Unable to register JACK process callback");
         return 0;
     }
 
@@ -582,11 +590,13 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
         jackbridge_client_close(This->jack_client);
         HeapFree(GetProcessHeap(), 0, This->input_channel);
         ERR("Unable to register JACK sample rate change callback\n");
+        jackbridge_log("ASIO", "Unable to register JACK sample rate change callback");
         return 0;
     }
 
     This->host_driver_state = Initialized;
     TRACE("WineASIO 0.%.1f initialized\n",(float) This->host_version / 10);
+    jackbridge_log("ASIO", "WineASIO initialized");
     return 1;
 }
 
@@ -1316,8 +1326,10 @@ static inline void jack_latency_callback(jack_latency_callback_mode_t mode, void
     if(This->host_driver_state != Running)
         return;
 
-    if (This->host_callbacks->sendNotification(1, 6, 0, 0))
-        This->host_callbacks->sendNotification(6, 0, 0, 0);
+    // if (This->host_callbacks->sendNotification(1, 6, 0, 0))
+    //     This->host_callbacks->sendNotification(6, 0, 0, 0);
+
+    jackbridge_log("ASIO", "Warning: Tried to send message kAsioLatenciesChanged (6, 0, 0, 0) to ASIO client on JACK graph change. The call was stopped, as this is unsafe.");
 
     return;
 }
