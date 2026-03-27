@@ -1,0 +1,22 @@
+[
+    {
+        "directory": "/workspaces/wineasio",
+        "file": "main.c",
+        "command": "clang -m32 -D_REENTRANT -fPIC -D__WINESRC__ -I. -I/usr/include/wine -I/usr/include/wine/wine -I/usr/include/wine/wine/windows -c main.c"
+    },
+    {
+        "directory": "/workspaces/wineasio",
+        "file": "asio.c",
+        "command": "clang -m32 -D_REENTRANT -fPIC -D__WINESRC__ -I. -I/usr/include/wine -I/usr/include/wine/wine -I/usr/include/wine/wine/windows -c asio.c"
+    },
+    {
+        "directory": "/workspaces/wineasio",
+        "file": "jackbridge.c",
+        "command": "clang -m32 -D_REENTRANT -fPIC -D__WINESRC__ -I. -I/usr/include/wine -I/usr/include/wine/wine -I/usr/include/wine/wine/windows -c jackbridge.c"
+    },
+    {
+        "directory": "/workspaces/wineasio",
+        "file": "regsvr.c",
+        "command": "clang -m32 -D_REENTRANT -fPIC -D__WINESRC__ -I. -I/usr/include/wine -I/usr/include/wine/wine -I/usr/include/wine/wine/windows -c regsvr.c"
+    }
+]

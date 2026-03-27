@@ -8,6 +8,8 @@ VERSION = 1.3.0
 
 PREFIX ?= /usr
 
+WINEBUILD_INCLUDEDIR = /usr/include/wine/wine -I/usr/include/wine/wine/windows
+
 all:
 	@echo "error: you must pass '32' or '64' as an argument to this Makefile in order to build WineASIO"
 

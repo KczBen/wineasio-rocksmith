@@ -24,6 +24,7 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
+#include "windef.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <errno.h>
@@ -402,6 +403,8 @@ HIDDEN ULONG STDMETHODCALLTYPE Release(LPWINEASIO iface)
 
     TRACE("iface: %p, ref count is %u\n", iface, (unsigned)ref);
 
+    jackbridge_log("ASIO", "Destroying ASIO interface");
+
     if (This->host_driver_state == Running)
         Stop(iface);
     if (This->host_driver_state == Prepared)
@@ -457,12 +460,53 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
     mlockall(MCL_FUTURE);
     configure_driver(This);
 
+    jackbridge_log_init();
+
+    jackbridge_log("ASIO", "Initialising ASIO driver");
+
     if (!(This->jack_client = jackbridge_client_open(This->jack_client_name, jack_options, &jack_status)))
     {
+        /* Map each status bit to a human‑readable name */
+        const struct {
+            jack_status_t bit;
+            const char *name;
+        } status_names[] = {
+            {JackFailure,          "JackFailure"},
+            {JackInvalidOption,    "JackInvalidOption"},
+            {JackNameNotUnique,    "JackNameNotUnique"},
+            {JackServerStarted,    "JackServerStarted"},
+            {JackServerFailed,     "JackServerFailed"},
+            {JackServerError,      "JackServerError"},
+            {JackNoSuchClient,     "JackNoSuchClient"},
+            {JackLoadFailure,      "JackLoadFailure"},
+            {JackInitFailure,      "JackInitFailure"},
+            {JackShmFailure,       "JackShmFailure"},
+            {JackVersionError,     "JackVersionError"},
+            {JackBackendError,     "JackBackendError"},
+            {JackClientZombie,     "JackClientZombie"},
+            {JackBridgeNativeFailed, "JackBridgeNativeFailed"}
+        };
+
+        /* Build a comma‑separated list of all bits that are set */
+        char status_desc[256] = {0};
+        bool first = true;
+        for (int i = 0; i < (int)(sizeof(status_names)/sizeof(status_names[0])); ++i) {
+            if (jack_status & status_names[i].bit) {
+                if (!first)
+                    strncat(status_desc, ", ", sizeof(status_desc) - strlen(status_desc) - 1);
+                strncat(status_desc, status_names[i].name,
+                        sizeof(status_desc) - strlen(status_desc) - 1);
+                first = false;
+            }
+        }
+
+        jackbridge_log("ASIO", "Error: Failed to open JACK client. Status: %s", status_desc);
+        
         WARN("Unable to open a JACK client as: %s\n", This->jack_client_name);
         return 0;
     }
     TRACE("JACK client opened as: '%s'\n", jackbridge_get_client_name(This->jack_client));
+    jackbridge_log("ASIO", "JACK client opened as: '%s'", jackbridge_get_client_name(This->jack_client));
 
     This->host_sample_rate = jackbridge_get_sample_rate(This->jack_client);
     This->host_current_buffersize = jackbridge_get_buffer_size(This->jack_client);
@@ -473,16 +517,21 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
     {
         jackbridge_client_close(This->jack_client);
         ERR("Unable to allocate IOChannel structures for %i channels\n", This->wineasio_number_inputs);
+        jackbridge_log("ASIO", "Error: Unable to allocate IOChannel structures for %i channels", This->wineasio_number_inputs);
         return 0;
     }
     This->output_channel = This->input_channel + This->wineasio_number_inputs;
     TRACE("%i IOChannel structures allocated\n", This->wineasio_number_inputs + This->wineasio_number_outputs);
+    jackbridge_log("ASIO", "%i IOChannel structures allocated", This->wineasio_number_inputs + This->wineasio_number_outputs);
 
-    /* Get and count physical JACK ports */
-    This->jack_input_ports = jackbridge_get_ports(This->jack_client, NULL, NULL, JackPortIsPhysical | JackPortIsOutput);
+    /* Get and count JACK ports 
+       We should also count virtual ports. On PipeWire, the first ports are always the ones of the selected input/output devices 
+    */
+    jackbridge_log("ASIO", "Enumerating JACK ports");
+    This->jack_input_ports = jackbridge_get_ports(This->jack_client, NULL, NULL, JackPortIsOutput);
     for (This->jack_num_input_ports = 0; This->jack_input_ports && This->jack_input_ports[This->jack_num_input_ports]; This->jack_num_input_ports++)
         ;
-    This->jack_output_ports = jackbridge_get_ports(This->jack_client, NULL, NULL, JackPortIsPhysical | JackPortIsInput);
+    This->jack_output_ports = jackbridge_get_ports(This->jack_client, NULL, NULL, JackPortIsInput);
     for (This->jack_num_output_ports = 0; This->jack_output_ports && This->jack_output_ports[This->jack_num_output_ports]; This->jack_num_output_ports++)
         ;
 
@@ -514,6 +563,7 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
         jackbridge_client_close(This->jack_client);
         HeapFree(GetProcessHeap(), 0, This->input_channel);
         ERR("Unable to register JACK buffer size change callback\n");
+        jackbridge_log("ASIO", "Error: Unable to register JACK buffer size change callback");
         return 0;
     }
     
@@ -522,6 +572,7 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
         jackbridge_client_close(This->jack_client);
         HeapFree(GetProcessHeap(), 0, This->input_channel);
         ERR("Unable to register JACK latency callback\n");
+        jackbridge_log("ASIO", "Unable to register JACK latency callback");
         return 0;
     }
 
@@ -530,6 +581,7 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
         jackbridge_client_close(This->jack_client);
         HeapFree(GetProcessHeap(), 0, This->input_channel);
         ERR("Unable to register JACK process callback\n");
+        jackbridge_log("ASIO", "Unable to register JACK process callback");
         return 0;
     }
 
@@ -538,11 +590,13 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
         jackbridge_client_close(This->jack_client);
         HeapFree(GetProcessHeap(), 0, This->input_channel);
         ERR("Unable to register JACK sample rate change callback\n");
+        jackbridge_log("ASIO", "Unable to register JACK sample rate change callback");
         return 0;
     }
 
     This->host_driver_state = Initialized;
     TRACE("WineASIO 0.%.1f initialized\n",(float) This->host_version / 10);
+    jackbridge_log("ASIO", "WineASIO initialized");
     return 1;
 }
 
@@ -602,6 +656,8 @@ HIDDEN LONG STDMETHODCALLTYPE Start(LPWINEASIO iface)
 
     TRACE("iface: %p\n", iface);
 
+    jackbridge_log("ASIO", "Starting JACK processing");
+
     if (This->host_driver_state != Prepared)
         return -1000;
 
@@ -660,6 +716,8 @@ HIDDEN LONG STDMETHODCALLTYPE Stop(LPWINEASIO iface)
     IWineASIOImpl   *This = (IWineASIOImpl*)iface;
 
     TRACE("iface: %p\n", iface);
+
+    jackbridge_log("ASIO", "Stopping JACK processing");
 
     if (This->host_driver_state != Running)
         return -1000;
@@ -933,6 +991,8 @@ HIDDEN LONG STDMETHODCALLTYPE CreateBuffers(LPWINEASIO iface, BufferInformation 
 
     TRACE("iface: %p, bufferInfo: %p, numChannels: %d, bufferSize: %d, callbacks: %p\n", iface, bufferInfo, (int)numChannels, (int)bufferSize, callbacks);
 
+    jackbridge_log("ASIO", "Created ASIO buffers");
+
     if (This->host_driver_state != Initialized)
         return -1000;
 
@@ -1060,6 +1120,8 @@ HIDDEN LONG STDMETHODCALLTYPE CreateBuffers(LPWINEASIO iface, BufferInformation 
     /* connect to the hardware io */
     if (This->wineasio_connect_to_hardware)
     {
+        jackbridge_log("ASIO", "Creating JACK connections");
+        
         for (i = 0; i < This->jack_num_input_ports && i < This->wineasio_number_inputs; i++)
             if (strstr(jackbridge_port_type(jackbridge_port_by_name(This->jack_client, This->jack_input_ports[i])), "audio"))
                 jackbridge_connect(This->jack_client, This->jack_input_ports[i], jackbridge_port_name(This->input_channel[i].port));
@@ -1249,8 +1311,11 @@ static inline int jack_buffer_size_callback(jack_nframes_t nframes, void *arg)
     if(This->host_driver_state != Running)
         return 0;
 
-    if (This->host_callbacks->sendNotification(1, 3, 0, 0))
-        This->host_callbacks->sendNotification(3, 0, 0, 0);
+    // if (This->host_callbacks->sendNotification(1, 3, 0, 0))
+    //     This->host_callbacks->sendNotification(3, 0, 0, 0);
+
+    jackbridge_log("ASIO", "Warning: Tried to send message kAsioResetRequest (3, 0, 0, 0) to ASIO client on JACK graph change. The call was stopped, as this is unsafe.");
+
     return 0;
 }
 
@@ -1261,8 +1326,10 @@ static inline void jack_latency_callback(jack_latency_callback_mode_t mode, void
     if(This->host_driver_state != Running)
         return;
 
-    if (This->host_callbacks->sendNotification(1, 6, 0, 0))
-        This->host_callbacks->sendNotification(6, 0, 0, 0);
+    // if (This->host_callbacks->sendNotification(1, 6, 0, 0))
+    //     This->host_callbacks->sendNotification(6, 0, 0, 0);
+
+    jackbridge_log("ASIO", "Warning: Tried to send message kAsioLatenciesChanged (6, 0, 0, 0) to ASIO client on JACK graph change. The call was stopped, as this is unsafe.");
 
     return;
 }
@@ -1631,3 +1698,4 @@ HRESULT WINAPI WineASIOCreateInstance(REFIID riid, LPVOID *ppobj)
     /* TRACE("return %p\n", *ppobj); */
     return S_OK;
 }
+

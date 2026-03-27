@@ -1,0 +1,24 @@
+{
+    "name": "wineasio",
+    "dockerComposeFile": "../docker/docker-compose.yaml",
+    "service": "wineasio-dev",
+    "workspaceFolder": "/workspaces/wineasio",
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "llvm-vs-code-extensions.vscode-clangd",
+                "ms-vscode.cmake-tools",
+                "ms-vscode.makefile-tools"
+            ],
+            "settings": {
+                "editor.formatOnSave": false,
+                "editor.formatOnType": false,
+                "editor.formatOnPaste": false,
+                "clangd.arguments": [
+                    "--compile-commands-dir=${workspaceFolder}",
+                    "--query-driver=/usr/bin/clang,/usr/bin/gcc,/usr/bin/g++"
+                ]
+            }
+        }
+    }
+}
