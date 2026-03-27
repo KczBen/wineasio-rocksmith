@@ -402,6 +402,8 @@ HIDDEN ULONG STDMETHODCALLTYPE Release(LPWINEASIO iface)
 
     TRACE("iface: %p, ref count is %u\n", iface, (unsigned)ref);
 
+    jackbridge_log("ASIO", "Destroying ASIO interface");
+
     if (This->host_driver_state == Running)
         Stop(iface);
     if (This->host_driver_state == Prepared)
@@ -456,6 +458,10 @@ HIDDEN LONG STDMETHODCALLTYPE Init(LPWINEASIO iface, void *sysRef)
     This->sys_ref = sysRef;
     mlockall(MCL_FUTURE);
     configure_driver(This);
+
+    jackbridge_log_init();
+
+    jackbridge_log("ASIO", "Initialising ASIO driver");
 
     if (!(This->jack_client = jackbridge_client_open(This->jack_client_name, jack_options, &jack_status)))
     {
@@ -602,6 +608,8 @@ HIDDEN LONG STDMETHODCALLTYPE Start(LPWINEASIO iface)
 
     TRACE("iface: %p\n", iface);
 
+    jackbridge_log("ASIO", "Starting JACK processing");
+
     if (This->host_driver_state != Prepared)
         return -1000;
 
@@ -660,6 +668,8 @@ HIDDEN LONG STDMETHODCALLTYPE Stop(LPWINEASIO iface)
     IWineASIOImpl   *This = (IWineASIOImpl*)iface;
 
     TRACE("iface: %p\n", iface);
+
+    jackbridge_log("ASIO", "Stopping JACK processing");
 
     if (This->host_driver_state != Running)
         return -1000;
@@ -1060,6 +1070,8 @@ HIDDEN LONG STDMETHODCALLTYPE CreateBuffers(LPWINEASIO iface, BufferInformation 
     /* connect to the hardware io */
     if (This->wineasio_connect_to_hardware)
     {
+        jackbridge_log("ASIO", "Creating JACK connections");
+        
         for (i = 0; i < This->jack_num_input_ports && i < This->wineasio_number_inputs; i++)
             if (strstr(jackbridge_port_type(jackbridge_port_by_name(This->jack_client, This->jack_input_ports[i])), "audio"))
                 jackbridge_connect(This->jack_client, This->jack_input_ports[i], jackbridge_port_name(This->input_channel[i].port));
@@ -1631,3 +1643,4 @@ HRESULT WINAPI WineASIOCreateInstance(REFIID riid, LPVOID *ppobj)
     /* TRACE("return %p\n", *ppobj); */
     return S_OK;
 }
+

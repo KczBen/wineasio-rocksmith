@@ -229,6 +229,10 @@ typedef void (*JackPropertyChangeCallback)(jack_uuid_t subject, const char* key,
 typedef void *(*JackThreadCallback)(void* arg);
 typedef int  (*JackThreadCreator)(pthread_t*, const pthread_attr_t*, void *(*)(void*), void*);
 
+void jackbridge_log_init(void);
+void jackbridge_log(const char *tag, const char *fmt, ...);
+void jackbridge_log_close(void);
+
 bool jackbridge_is_ok();
 
 void        jackbridge_get_version(int* major_ptr, int* minor_ptr, int* micro_ptr, int* proto_ptr);
